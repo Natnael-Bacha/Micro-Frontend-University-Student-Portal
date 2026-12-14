@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from './api';
+import {
+  COURSE_FEE_CURRENCY,
+  courseFee,
+  paymentProvider,
+} from './payments';
+import './theme.css';
 
 const COURSES_API_URL =
   import.meta.env.VITE_COURSES_API_URL || 'http://localhost:8001';
+const AUTH_SERVICE_URL =
+  import.meta.env.VITE_AUTH_SERVICE_URL || 'http://localhost:8004';
 
 type Course = {
   id: number;
@@ -19,6 +27,19 @@ type Enrollment = {
   course_id: number;
   student_id: number;
   course: Course;
+};
+
+type DirectoryUser = {
+  id: number;
+  name: string;
+  email: string;
+  role: 'student' | 'instructor' | 'admin';
+};
+
+type Instructor = {
+  id: number;
+  name: string;
+  email: string;
 };
 
 type CourseForm = {
@@ -63,18 +84,27 @@ const displayRole = (role: string): string =>
 export default function App({ token }: { token: string }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [myCourses, setMyCourses] = useState<Enrollment[]>([]);
+  const [instructors, setInstructors] = useState<Instructor[]>([]);
   const [role, setRole] = useState('');
   const [userId, setUserId] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [form, setForm] = useState<CourseForm>(emptyForm);
   const [editing, setEditing] = useState<Course | null>(null);
   const [editForm, setEditForm] = useState<CourseForm>(emptyForm);
+  const [enrollTarget, setEnrollTarget] = useState<Course | null>(null);
 
   const canManage = role === 'instructor' || role === 'admin';
   const isStudent = role === 'student';
+  const enrolledCourseIds = new Set(
+    myCourses.map((enrollment) => enrollment.course_id),
+  );
+  const instructorName = (instructorId: number): string =>
+    instructors.find((instructor) => instructor.id === instructorId)?.name ??
+    `Instructor #${instructorId}`;
 
   const load = useCallback(async () => {
     if (!token) {
@@ -94,10 +124,50 @@ export default function App({ token }: { token: string }) {
       );
 
       setCourses(result.data);
-      setRole(result.role ?? '');
-      setUserId(result.userId);
 
-      if (result.role === 'student') {
+      let resolvedRole = result.role ?? '';
+      let resolvedUserId = result.userId;
+
+      if (!resolvedRole || !resolvedUserId) {
+        const session = await apiRequest<{
+          user: { id: number; role: string };
+        }>(AUTH_SERVICE_URL, '/api/me', token);
+        resolvedRole = session.data.user.role;
+        resolvedUserId = session.data.user.id;
+      }
+
+      setRole(resolvedRole);
+      setUserId(resolvedUserId);
+
+      if (resolvedRole === 'admin') {
+        try {
+          const directory = await apiRequest<{ users: DirectoryUser[] }>(
+            AUTH_SERVICE_URL,
+            '/api/admin/users',
+            token,
+          );
+          setInstructors(
+            directory.data.users
+              .filter((user) => user.role === 'instructor')
+              .map((user) => ({
+                id: user.id,
+                name: user.name,
+                email: user.email,
+              })),
+          );
+        } catch (directoryError) {
+          setInstructors([]);
+          setError(
+            directoryError instanceof Error
+              ? `Unable to load instructors: ${directoryError.message}`
+              : 'Unable to load instructors',
+          );
+        }
+      } else {
+        setInstructors([]);
+      }
+
+      if (resolvedRole === 'student') {
         const enrollments = await apiRequest<Enrollment[]>(
           COURSES_API_URL,
           '/api/my-courses',
@@ -118,19 +188,47 @@ export default function App({ token }: { token: string }) {
     void load();
   }, [load]);
 
-  const enroll = async (courseId: number) => {
-    setBusy(true);
+  const openEnrollment = (course: Course) => {
+    setEnrollTarget(course);
+    setError('');
+    setNotice('');
+  };
+
+  const confirmEnrollment = async () => {
+    if (!enrollTarget) {
+      return;
+    }
+
+    setEnrolling(true);
     setError('');
     setNotice('');
 
     try {
+      const receipt = await paymentProvider.pay({
+        courseId: enrollTarget.id,
+        studentId: userId ?? 0,
+        amount: courseFee(enrollTarget.credit_hours),
+        currency: COURSE_FEE_CURRENCY,
+        description: `${enrollTarget.code} - ${enrollTarget.title}`,
+      });
+
       await apiRequest(
         COURSES_API_URL,
-        `/api/courses/${courseId}/enroll`,
+        `/api/courses/${enrollTarget.id}/enroll`,
         token,
-        { method: 'POST' },
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            payment_provider: receipt.provider,
+            payment_reference: receipt.reference,
+          }),
+        },
       );
-      setNotice('Enrolled successfully.');
+
+      setNotice(
+        `Enrolled in ${enrollTarget.code}. Payment reference: ${receipt.reference}.`,
+      );
+      setEnrollTarget(null);
       await load();
     } catch (enrollError) {
       setError(
@@ -139,7 +237,7 @@ export default function App({ token }: { token: string }) {
           : 'Unable to enroll in this course',
       );
     } finally {
-      setBusy(false);
+      setEnrolling(false);
     }
   };
 
@@ -343,23 +441,36 @@ export default function App({ token }: { token: string }) {
             </label>
             {role === 'admin' ? (
               <label className="grid gap-1 text-sm font-medium text-slate-700">
-                Instructor ID
-                <input
+                Instructor
+                <select
                   className="rounded-xl border border-slate-300 px-3 py-2.5 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-                  type="number"
-                  min="1"
                   value={form.instructor_id}
                   onChange={(event) =>
                     setForm({ ...form, instructor_id: event.target.value })
                   }
                   required
-                />
+                >
+                  <option value="" disabled>
+                    Select an instructor
+                  </option>
+                  {instructors.map((instructor) => (
+                    <option key={instructor.id} value={instructor.id}>
+                      {instructor.name} ({instructor.email})
+                    </option>
+                  ))}
+                </select>
+                {instructors.length === 0 ? (
+                  <span className="text-xs font-normal text-amber-700">
+                    No registered instructors yet. Register one from the admin
+                    Users page first.
+                  </span>
+                ) : null}
               </label>
             ) : null}
             <div className="flex items-end">
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || (role === 'admin' && instructors.length === 0)}
                 className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
               >
                 {busy ? 'Saving...' : 'Create course'}
@@ -437,19 +548,25 @@ export default function App({ token }: { token: string }) {
 
               <p className="mt-3 flex-1 text-sm text-muted">{course.description}</p>
               <p className="mt-3 text-xs text-slate-500">
-                {course.semester} &middot; Instructor #{course.instructor_id}
+                {course.semester} &middot; {instructorName(course.instructor_id)}
               </p>
 
               <div className="mt-5 flex flex-wrap gap-2">
                 {isStudent ? (
-                  <button
-                    type="button"
-                    onClick={() => void enroll(course.id)}
-                    disabled={busy}
-                    className="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    Enroll
-                  </button>
+                  enrolledCourseIds.has(course.id) ? (
+                    <span className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">
+                      Enrolled
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openEnrollment(course)}
+                      disabled={busy}
+                      className="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      Enroll now
+                    </button>
+                  )
                 ) : null}
                 {canManage ? (
                   <>
@@ -547,20 +664,40 @@ export default function App({ token }: { token: string }) {
                     </label>
                   </div>
                   <label className="grid gap-1 text-sm font-medium text-slate-700">
-                    Instructor ID
-                    <input
-                      className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-                      type="number"
-                      min="1"
-                      value={editForm.instructor_id}
-                      onChange={(event) =>
-                        setEditForm({
-                          ...editForm,
-                          instructor_id: event.target.value,
-                        })
-                      }
-                      required
-                    />
+                    Instructor
+                    {role === 'admin' ? (
+                      <select
+                        className="rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                        value={editForm.instructor_id}
+                        onChange={(event) =>
+                          setEditForm({
+                            ...editForm,
+                            instructor_id: event.target.value,
+                          })
+                        }
+                        required
+                      >
+                        {instructors.some(
+                          (instructor) =>
+                            String(instructor.id) === editForm.instructor_id,
+                        ) ? null : (
+                          <option value={editForm.instructor_id}>
+                            {instructorName(Number(editForm.instructor_id))}
+                          </option>
+                        )}
+                        {instructors.map((instructor) => (
+                          <option key={instructor.id} value={instructor.id}>
+                            {instructor.name} ({instructor.email})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600"
+                        value={editForm.instructor_id}
+                        readOnly
+                      />
+                    )}
                   </label>
                   <div className="flex gap-2">
                     <button
@@ -590,6 +727,73 @@ export default function App({ token }: { token: string }) {
           </p>
         ) : null}
       </section>
+
+      {enrollTarget && isStudent ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="enrollment-title"
+          >
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">
+              Course enrollment
+            </p>
+            <h2
+              id="enrollment-title"
+              className="mt-1 text-2xl font-bold text-ink"
+            >
+              {enrollTarget.code} - {enrollTarget.title}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {enrollTarget.semester} &middot; {enrollTarget.credit_hours}{' '}
+              credit hours
+            </p>
+
+            <div className="mt-5 space-y-2 rounded-xl bg-slate-50 p-4 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Tuition</span>
+                <span className="font-semibold text-ink">
+                  {courseFee(enrollTarget.credit_hours).toLocaleString()}{' '}
+                  {COURSE_FEE_CURRENCY}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted">Payment method</span>
+                <span className="font-semibold text-ink">
+                  {paymentProvider.label}
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+              This is a sandbox payment. No real money is charged. The payment
+              provider interface is ready for a real gateway integration later.
+            </p>
+
+            <div className="mt-6 flex gap-2">
+              <button
+                type="button"
+                onClick={() => void confirmEnrollment()}
+                disabled={enrolling}
+                className="flex-1 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+              >
+                {enrolling
+                  ? 'Processing...'
+                  : `Pay ${courseFee(enrollTarget.credit_hours).toLocaleString()} ${COURSE_FEE_CURRENCY} & enroll`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEnrollTarget(null)}
+                disabled={enrolling}
+                className="rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
