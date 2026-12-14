@@ -35,4 +35,12 @@ return [
         ],
     ],
 
+    'auth' => [
+        'url' => env('AUTH_SERVICE_URL', 'http://localhost:8004'),
+    ],
+
+    'notification' => [
+        'url' => env('NOTIFICATION_SERVICE_URL', 'http://localhost:8005'),
+    ],
+
 ];
