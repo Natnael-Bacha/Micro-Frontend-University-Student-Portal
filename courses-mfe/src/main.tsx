@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import './theme.css';
 
 const params = new URLSearchParams(window.location.search);
 const passedToken = params.get('token');

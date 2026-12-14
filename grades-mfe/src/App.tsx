@@ -1,3 +1,5 @@
+import './theme.css';
+
 export default function App({ token }: { token: string }) {
   return (
     <section className="space-y-6">

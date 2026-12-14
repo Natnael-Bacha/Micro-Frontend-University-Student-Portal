@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_COURSES_API_URL: string;
+  readonly VITE_AUTH_SERVICE_URL: string;
 }
 
 interface ImportMeta {
