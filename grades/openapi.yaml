@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Grades API
+  version: 1.0.0
+  description: >
+    Grade entry and viewing for the University Student Portal. Every request needs the
+    bearer token issued by the Auth service, which this API checks with `GET /api/me`.
+    Course data and course ownership come from the Courses service. When a grade is posted
+    or its score changes, this API sends `grade_posted` or `grade_updated` to
+    `POST /api/notify` on the Notification service.
+servers:
+  - url: http://localhost:8002
+security:
+  - bearerAuth: []
+tags:
+  - name: Grades
+paths:
+  /api/grades:
+    get:
+      tags: [Grades]
+      operationId: listGrades
+      summary: List the grades the user may see
+      description: >
+        Students get their own grades, instructors the grades of the courses they teach,
+        and admins every grade. The filters only narrow that set.
+      parameters:
+        - name: course_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: student_id
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: semester
+          in: query
+          schema: { type: string, maxLength: 50 }
+          example: 2026-1
+      responses:
+        '200':
+          description: Grades ordered by course code, then student ID.
+          headers:
+            X-User-Role: { $ref: '#/components/headers/X-User-Role' }
+            X-User-Id: { $ref: '#/components/headers/X-User-Id' }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Grade' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      tags: [Grades]
+      operationId: postGrade
+      summary: Post a grade
+      description: Allowed for admins and for the instructor who teaches the course.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewGrade' }
+      responses:
+        '201':
+          description: The posted grade.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grade' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/grades/{grade}:
+    parameters:
+      - name: grade
+        in: path
+        required: true
+        schema: { type: integer }
+    put:
+      tags: [Grades]
+      operationId: updateGrade
+      summary: Change the score of a grade
+      description: Allowed for admins and for the instructor who teaches the course.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [score]
+              properties:
+                score: { $ref: '#/components/schemas/Score' }
+      responses:
+        '200':
+          description: The updated grade.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Grade' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    delete:
+      tags: [Grades]
+      operationId: deleteGrade
+      summary: Delete a grade
+      description: Allowed for admins and for the instructor who teaches the course.
+      responses:
+        '200':
+          description: The grade was deleted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  headers:
+    X-User-Role:
+      description: Role of the authenticated user.
+      schema: { type: string, enum: [student, instructor, admin] }
+    X-User-Id:
+      description: ID of the authenticated user.
+      schema: { type: integer }
+  schemas:
+    Score:
+      type: number
+      description: At most two decimal places.
+      minimum: 0
+      maximum: 100
+      example: 87.5
+    NewGrade:
+      type: object
+      required: [course_id, student_id, score]
+      properties:
+        course_id: { type: integer, minimum: 1, example: 1 }
+        student_id:
+          type: integer
+          minimum: 1
+          example: 3
+          description: A student can have one grade per course.
+        score: { $ref: '#/components/schemas/Score' }
+    Grade:
+      type: object
+      required:
+        - id
+        - course_id
+        - course_code
+        - course_title
+        - semester
+        - student_id
+        - score
+        - letter_grade
+        - graded_by
+        - created_at
+        - updated_at
+      properties:
+        id: { type: integer, example: 1 }
+        course_id: { type: integer, example: 1 }
+        course_code: { type: string, example: CS101 }
+        course_title: { type: string, example: Introduction to Computing }
+        semester: { type: string, example: 2026-1 }
+        student_id: { type: integer, example: 3 }
+        score: { $ref: '#/components/schemas/Score' }
+        letter_grade:
+          type: string
+          enum: [A+, A, A-, B+, B, B-, C+, C, C-, D, F]
+          description: >
+            Derived from the score. Minimum scores: A+ 90, A 85, A- 80, B+ 75, B 70, B- 65,
+            C+ 60, C 50, C- 45, D 40.
+        graded_by:
+          type: integer
+          example: 2
+          description: ID of the user who last saved the grade.
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Message:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    ValidationError:
+      type: object
+      required: [message, errors]
+      properties:
+        message: { type: string }
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+  responses:
+    Unauthenticated:
+      description: The token is missing or invalid.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Message' }
+    Forbidden:
+      description: The role is not allowed, or the instructor does not teach the course.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Message' }
+    NotFound:
+      description: The grade does not exist.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Message' }
+    ValidationFailed:
+      description: The input is invalid or the course does not exist.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ValidationError' }
+    ServiceUnavailable:
+      description: The Auth or Courses service cannot be reached.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Message' }
