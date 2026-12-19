@@ -35,4 +35,18 @@ return [
         ],
     ],
 
+    'auth' => [
+        'url' => env('AUTH_SERVICE_URL', 'http://localhost:8004'),
+    ],
+
+    'notification' => [
+        'url' => env('NOTIFICATION_SERVICE_URL', 'http://localhost:8005'),
+    ],
+
+    'payment' => [
+        'driver' => env('PAYMENT_DRIVER', 'sandbox'),
+        'chapa_secret_key' => env('CHAPA_SECRET_KEY'),
+        'chapa_base_url' => env('CHAPA_BASE_URL', 'https://api.chapa.co/v1'),
+    ],
+
 ];

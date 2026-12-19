@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: Payments Service API
+  version: 1.0.0
+  description: |
+    Sandbox fee payment API for the Micro-Frontend University Student Portal.
+    Authenticates bearer tokens against Auth Service (`GET /api/me`) and triggers
+    best-effort `payment_completed` events to the Notification Service (`POST /api/notify`).
+servers:
+  - url: http://localhost:8003
+    description: Local Payments API server
+security:
+  - bearerAuth: []
+tags:
+  - name: Payments
+    description: Student fee payments, receipts, and summaries
+paths:
+  /api/payments:
+    get:
+      tags: [Payments]
+      summary: List payments
+      description: |
+        Students receive only their own payments. Admins receive all payments
+        and may filter by `student_id` or `status`. Instructors receive `403`.
+      parameters:
+        - name: student_id
+          in: query
+          required: false
+          description: Filter by student ID (admin only)
+          schema:
+            type: integer
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          description: Filter by payment status
+          schema:
+            type: string
+            enum: [pending, completed, failed]
+      responses:
+        '200':
+          description: List of payments
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+    post:
+      tags: [Payments]
+      summary: Submit a sandbox fee payment
+      description: |
+        Available to students only. Processes the charge through the configured
+        `PaymentGateway` adapter (`sandbox` mock by default, or `chapa` test mode).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePaymentRequest'
+      responses:
+        '201':
+          description: Payment created
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '502':
+          description: Payment gateway failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/payments/summary:
+    get:
+      tags: [Payments]
+      summary: Get payment summary and active provider
+      description: |
+        Returns completed totals grouped by currency, counts, and the active
+        sandbox provider. Scoped to the current student, or all students for admin.
+      responses:
+        '200':
+          description: Payment summary
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSummary'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/payments/{payment}:
+    get:
+      tags: [Payments]
+      summary: Get a single payment receipt
+      description: Students may only read their own payments; admins may read any payment.
+      parameters:
+        - name: payment
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Payment receipt
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Payment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+  schemas:
+    Payment:
+      type: object
+      required:
+        - id
+        - student_id
+        - description
+        - amount
+        - currency
+        - provider
+        - reference
+        - status
+      properties:
+        id:
+          type: integer
+          example: 1
+        student_id:
+          type: integer
+          example: 42
+        course_id:
+          type: integer
+          nullable: true
+          example: 7
+        course_code:
+          type: string
+          nullable: true
+          example: SWEG5107
+        course_title:
+          type: string
+          nullable: true
+          example: Software Component Design
+        semester:
+          type: string
+          nullable: true
+          example: 2026-1
+        description:
+          type: string
+          example: SWEG5107 tuition fee
+        amount:
+          type: number
+          format: float
+          example: 1500
+        currency:
+          type: string
+          enum: [ETB, USD]
+          example: ETB
+        provider:
+          type: string
+          example: sandbox
+        reference:
+          type: string
+          example: SBX-7-1760000000-ABC123
+        status:
+          type: string
+          enum: [pending, completed, failed]
+          example: completed
+        checkout_url:
+          type: string
+          nullable: true
+          example: null
+        paid_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    CreatePaymentRequest:
+      type: object
+      required:
+        - description
+        - amount
+      properties:
+        course_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        course_code:
+          type: string
+          nullable: true
+          maxLength: 20
+        course_title:
+          type: string
+          nullable: true
+          maxLength: 255
+        semester:
+          type: string
+          nullable: true
+          maxLength: 50
+        description:
+          type: string
+          maxLength: 255
+          example: SWEG5107 tuition fee
+        amount:
+          type: number
+          minimum: 1
+          maximum: 1000000
+          example: 1500
+        currency:
+          type: string
+          enum: [ETB, USD]
+          default: ETB
+    PaymentSummary:
+      type: object
+      required:
+        - total_paid
+        - currency
+        - totals_by_currency
+        - payment_count
+        - pending_count
+        - total_records
+        - provider
+        - provider_label
+      properties:
+        total_paid:
+          type: number
+          example: 3000
+        currency:
+          type: string
+          example: ETB
+        totals_by_currency:
+          type: object
+          additionalProperties:
+            type: number
+          example:
+            ETB: 3000
+        payment_count:
+          type: integer
+          example: 2
+        pending_count:
+          type: integer
+          example: 0
+        total_records:
+          type: integer
+          example: 2
+        provider:
+          type: string
+          example: sandbox
+        provider_label:
+          type: string
+          example: Sandbox payment
+    ErrorMessage:
+      type: object
+      properties:
+        message:
+          type: string
+  responses:
+    Unauthenticated:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    Forbidden:
+      description: Authenticated user does not have permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+    AuthUnavailable:
+      description: Auth service could not be reached
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
