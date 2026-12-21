@@ -56,5 +56,31 @@ services:
       mysql:
         condition: service_healthy
 
+  shell:
+    build:
+      context: ./shell
+      args:
+        VITE_AUTH_URL: http://localhost:8004
+        VITE_COURSES_URL: http://localhost:8001
+        VITE_NOTIFICATION_URL: http://localhost:8005
+    container_name: university-portal-shell
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - courses-mfe
+
+  courses-mfe:
+    build:
+      context: ./courses-mfe
+      args:
+        VITE_AUTH_URL: http://localhost:8004
+        VITE_COURSES_URL: http://localhost:8001
+        VITE_NOTIFICATION_URL: http://localhost:8005
+    container_name: university-portal-courses-mfe
+    restart: unless-stopped
+    ports:
+      - "5001:80"
+
 volumes:
   mysql_data:

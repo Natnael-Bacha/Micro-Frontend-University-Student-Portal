@@ -3,7 +3,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? 'http://localhost:5001/' : '/',
   plugins: [
     federation({
       name: 'courses_mfe',
@@ -30,4 +31,4 @@ export default defineConfig({
     port: 5001,
     strictPort: true,
   },
-});
+}));
