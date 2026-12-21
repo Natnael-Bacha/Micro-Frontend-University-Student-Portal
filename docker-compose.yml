@@ -1,0 +1,86 @@
+services:
+  mysql:
+    image: mysql:8
+    container_name: university-portal-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  auth-service:
+    build:
+      context: ./auth-service
+    container_name: university-portal-auth
+    restart: unless-stopped
+    ports:
+      - "8004:8000"
+    environment:
+      APP_URL: http://localhost:8004
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: auth_db
+      DB_USERNAME: auth_user
+      DB_PASSWORD: auth_password
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5000,http://localhost:5001,http://localhost:5002,http://localhost:5003
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  courses:
+    build:
+      context: ./courses
+    container_name: university-portal-courses
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    environment:
+      APP_URL: http://localhost:8001
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: courses_db
+      DB_USERNAME: courses_user
+      DB_PASSWORD: courses_password
+      AUTH_SERVICE_URL: http://auth-service:8000
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5000,http://localhost:5001,http://localhost:5002,http://localhost:5003
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  shell:
+    build:
+      context: ./shell
+      args:
+        VITE_AUTH_URL: http://localhost:8004
+        VITE_COURSES_URL: http://localhost:8001
+        VITE_NOTIFICATION_URL: http://localhost:8005
+    container_name: university-portal-shell
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - courses-mfe
+
+  courses-mfe:
+    build:
+      context: ./courses-mfe
+      args:
+        VITE_AUTH_URL: http://localhost:8004
+        VITE_COURSES_URL: http://localhost:8001
+        VITE_NOTIFICATION_URL: http://localhost:8005
+    container_name: university-portal-courses-mfe
+    restart: unless-stopped
+    ports:
+      - "5001:80"
+
+volumes:
+  mysql_data:
