@@ -19,7 +19,9 @@ class GradeFactory extends Factory
             'course_title' => fake()->sentence(3),
             'semester' => '2026-1',
             'student_id' => fake()->numberBetween(1, 1000),
-            'score' => fake()->numberBetween(0, 100),
+            'assessment' => 'Final Exam',
+            'score' => fake()->numberBetween(0, 50),
+            'max_score' => 50,
             'graded_by' => fake()->numberBetween(1, 100),
         ];
     }

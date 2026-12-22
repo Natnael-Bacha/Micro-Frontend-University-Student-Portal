@@ -50,7 +50,7 @@ class GradeApiTest extends TestCase
 
     public function test_students_only_see_their_own_grades(): void
     {
-        $ownGrade = Grade::factory()->create(['student_id' => self::STUDENT_ID, 'score' => 87.5]);
+        $ownGrade = Grade::factory()->create(['student_id' => self::STUDENT_ID, 'score' => 43.75]);
         Grade::factory()->create(['student_id' => 43]);
         $this->fakeServices(['auth' => $this->authResponse('student', self::STUDENT_ID)]);
 
@@ -58,7 +58,7 @@ class GradeApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1)
             ->assertJsonPath('0.id', $ownGrade->id)
-            ->assertJsonPath('0.score', 87.5)
+            ->assertJsonPath('0.score', 43.75)
             ->assertJsonPath('0.letter_grade', 'A')
             ->assertHeader('X-User-Role', 'student')
             ->assertHeader('X-User-Id', (string) self::STUDENT_ID);
@@ -143,7 +143,7 @@ class GradeApiTest extends TestCase
             ->assertJsonFragment([
                 'course_code' => 'CS350',
                 'student_id' => self::STUDENT_ID,
-                'score' => 91.25,
+                'score' => 45.5,
                 'letter_grade' => 'A+',
             ]);
 
@@ -152,7 +152,9 @@ class GradeApiTest extends TestCase
             'course_title' => 'Web Systems',
             'semester' => '2026-2',
             'student_id' => self::STUDENT_ID,
-            'score' => 91.25,
+            'score' => 45.5,
+            'assessment' => 'Final Exam',
+            'max_score' => 50,
             'graded_by' => $userId,
         ]);
 
@@ -225,7 +227,7 @@ class GradeApiTest extends TestCase
     }
 
     #[TestWith([-1])]
-    #[TestWith([100.5])]
+    #[TestWith([50.5])]
     #[TestWith([80.123])]
     #[TestWith(['abc'])]
     public function test_invalid_scores_are_rejected(mixed $score): void
@@ -254,7 +256,7 @@ class GradeApiTest extends TestCase
         $grade = Grade::factory()->create([
             'course_id' => self::COURSE_ID,
             'student_id' => self::STUDENT_ID,
-            'score' => 60,
+            'score' => 30,
         ]);
         $this->fakeServices([
             'auth' => $this->authResponse('instructor', self::INSTRUCTOR_ID),
@@ -262,14 +264,14 @@ class GradeApiTest extends TestCase
             'notification' => Http::response(['message' => 'Queued.'], 202),
         ]);
 
-        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 72, 'student_id' => 99])
+        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 36, 'student_id' => 99])
             ->assertOk()
             ->assertJsonPath('letter_grade', 'B')
             ->assertJsonPath('student_id', self::STUDENT_ID);
 
         $this->assertDatabaseHas('grades', [
             'id' => $grade->id,
-            'score' => 72,
+            'score' => 36,
             'student_id' => self::STUDENT_ID,
             'graded_by' => self::INSTRUCTOR_ID,
         ]);
@@ -281,10 +283,10 @@ class GradeApiTest extends TestCase
 
     public function test_saving_an_unchanged_score_does_not_notify_the_student(): void
     {
-        $grade = Grade::factory()->create(['score' => 60]);
+        $grade = Grade::factory()->create(['score' => 30]);
         $this->fakeServices(['auth' => $this->authResponse('admin', 1)]);
 
-        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 60])
+        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 30])
             ->assertOk();
 
         Http::assertNotSent(fn (Request $request): bool => $request->url() === $this->serviceUrl('notification', '/api/notify'));
@@ -292,16 +294,16 @@ class GradeApiTest extends TestCase
 
     public function test_instructors_cannot_edit_or_delete_grades_of_other_courses(): void
     {
-        $grade = Grade::factory()->create(['course_id' => self::COURSE_ID, 'score' => 60]);
+        $grade = Grade::factory()->create(['course_id' => self::COURSE_ID, 'score' => 30]);
         $this->fakeServices([
             'auth' => $this->authResponse('instructor', 56),
             'course' => Http::response($this->course()),
         ]);
 
-        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 72])->assertForbidden();
+        $this->withToken('test-token')->putJson('/api/grades/'.$grade->id, ['score' => 36])->assertForbidden();
         $this->withToken('test-token')->deleteJson('/api/grades/'.$grade->id)->assertForbidden();
 
-        $this->assertDatabaseHas('grades', ['id' => $grade->id, 'score' => 60]);
+        $this->assertDatabaseHas('grades', ['id' => $grade->id, 'score' => 30]);
     }
 
     public function test_the_course_instructor_can_delete_a_grade(): void
@@ -333,7 +335,7 @@ class GradeApiTest extends TestCase
     #[TestWith([0, 'F'])]
     public function test_the_letter_grade_follows_the_score(float $score, string $letter): void
     {
-        $this->assertSame($letter, Grade::factory()->make(['score' => $score])->letter_grade);
+        $this->assertSame($letter, Grade::factory()->make(['score' => $score, 'max_score' => 100])->letter_grade);
     }
 
     public function test_cors_allows_the_shell_origin(): void
@@ -397,7 +399,7 @@ class GradeApiTest extends TestCase
         return array_merge([
             'course_id' => self::COURSE_ID,
             'student_id' => self::STUDENT_ID,
-            'score' => 91.25,
+            'score' => 45.5,
         ], $overrides);
     }
 
