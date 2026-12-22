@@ -59,13 +59,24 @@ function RemoteView({
 }
 
 function PortalLayout() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(() =>
+    typeof window === 'undefined'
+      ? true
+      : window.matchMedia('(min-width: 1024px)').matches,
+  );
 
   return (
     <div className="min-h-screen">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      <div className="lg:pl-72">
-        <Header onMenuClick={() => setSidebarOpen(true)} />
+      <Sidebar
+        expanded={sidebarExpanded}
+        onToggle={() => setSidebarExpanded((current) => !current)}
+      />
+      <div
+        className={`min-h-screen pl-20 transition-[padding] duration-200 ease-out ${
+          sidebarExpanded ? 'lg:pl-72' : ''
+        }`}
+      >
+        <Header />
         <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
           <Outlet />
         </main>
