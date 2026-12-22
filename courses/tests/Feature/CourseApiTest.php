@@ -183,11 +183,11 @@ class CourseApiTest extends TestCase
     public function test_cors_allows_the_shell_origin(): void
     {
         $this->withHeaders([
-            'Origin' => 'http://localhost:8000',
+            'Origin' => 'http://localhost:3000',
             'Access-Control-Request-Method' => 'GET',
         ])->optionsJson('/api/courses')
             ->assertNoContent()
-            ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:8000');
+            ->assertHeader('Access-Control-Allow-Origin', 'http://localhost:3000');
     }
 
     private function fakeAuth(string $role, int $id = 1): void
