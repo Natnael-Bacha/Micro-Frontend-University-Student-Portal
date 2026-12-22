@@ -21,6 +21,7 @@ class IndexGradeRequest extends FormRequest
             'course_id' => ['sometimes', 'integer', 'min:1'],
             'student_id' => ['sometimes', 'integer', 'min:1'],
             'semester' => ['sometimes', 'string', 'max:50'],
+            'assessment' => ['sometimes', 'string', 'max:100'],
         ];
     }
 }

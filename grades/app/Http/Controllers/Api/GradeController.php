@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\IndexGradeRequest;
+use App\Http\Requests\SaveCourseGradesRequest;
 use App\Http\Requests\StoreGradeRequest;
 use App\Http\Requests\UpdateGradeRequest;
 use App\Http\Resources\GradeResource;
@@ -13,6 +14,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 
@@ -24,7 +26,7 @@ class GradeController extends Controller
     public function index(IndexGradeRequest $request): AnonymousResourceCollection
     {
         $grades = Grade::query()
-            ->where($request->safe()->only(['course_id', 'student_id', 'semester']))
+            ->where($request->safe()->only(['course_id', 'student_id', 'semester', 'assessment']))
             ->orderBy('course_code')
             ->orderBy('student_id');
 
@@ -43,8 +45,13 @@ class GradeController extends Controller
 
         $this->ensureTeaches($request, $course);
 
+        $validated = $request->validated();
+        $assessment = $validated['assessment'] ?? 'Final Exam';
+
         $grade = Grade::query()->create([
-            ...$request->validated(),
+            ...$validated,
+            'assessment' => $assessment,
+            'max_score' => Grade::maxScoreFor($assessment) ?? 50,
             'course_code' => $course['code'],
             'course_title' => $course['title'],
             'semester' => $course['semester'],
@@ -54,6 +61,142 @@ class GradeController extends Controller
         $this->notifyStudent($grade, 'grade_posted', 'Your grade for '.$grade->course_title.' has been posted.');
 
         return (new GradeResource($grade))->response()->setStatusCode(201);
+    }
+
+    public function courseGrades(Request $request, int $course): AnonymousResourceCollection
+    {
+        $courseData = $this->findCourseForPath($request, $course);
+
+        $this->ensureTeaches($request, $courseData);
+
+        $validated = $request->validate([
+            'assessment' => ['sometimes', 'string', 'max:100'],
+        ]);
+
+        $grades = Grade::query()
+            ->where('course_id', $course)
+            ->when(
+                isset($validated['assessment']),
+                fn ($query) => $query->where('assessment', $validated['assessment']),
+            )
+            ->orderBy('assessment')
+            ->orderBy('student_id')
+            ->get();
+
+        return GradeResource::collection($grades);
+    }
+
+    public function saveCourseGrades(SaveCourseGradesRequest $request, int $course): AnonymousResourceCollection
+    {
+        $courseData = $this->findCourseForPath($request, $course);
+
+        $this->ensureTeaches($request, $courseData);
+
+        $validated = $request->validated();
+        $enrolledStudentIds = $this->enrolledStudentIds($request, $course);
+        $submittedStudentIds = collect($validated['students'])
+            ->map(fn (array $entry): int => (int) $entry['student_id'])
+            ->all();
+
+        if (array_diff($submittedStudentIds, $enrolledStudentIds) !== []) {
+            throw ValidationException::withMessages([
+                'students' => 'One or more students are not enrolled in this course.',
+            ]);
+        }
+
+        foreach ($validated['students'] as $index => $student) {
+            $total = 0.0;
+
+            foreach (Grade::ASSESSMENTS as $key => $config) {
+                $value = $student[$key] ?? null;
+
+                if ($value !== null && $value !== '') {
+                    $total += (float) $value;
+                }
+            }
+
+            if ($total > 100) {
+                throw ValidationException::withMessages([
+                    'students.'.$index => 'The total score for a student cannot exceed 100.',
+                ]);
+            }
+        }
+
+        $gradedBy = $this->authUserId($request);
+
+        $changed = DB::transaction(function () use ($validated, $course, $courseData, $gradedBy) {
+            $changed = collect();
+
+            foreach ($validated['students'] as $entry) {
+                $studentId = (int) $entry['student_id'];
+
+                foreach (Grade::ASSESSMENTS as $key => $config) {
+                    if (! array_key_exists($key, $entry)) {
+                        continue;
+                    }
+
+                    $value = $entry[$key];
+                    $assessment = $config['name'];
+
+                    if ($value === null || $value === '') {
+                        Grade::query()
+                            ->where('course_id', $course)
+                            ->where('student_id', $studentId)
+                            ->where('assessment', $assessment)
+                            ->delete();
+
+                        continue;
+                    }
+
+                    $grade = Grade::query()->updateOrCreate(
+                        [
+                            'course_id' => $course,
+                            'student_id' => $studentId,
+                            'assessment' => $assessment,
+                        ],
+                        [
+                            'course_code' => $courseData['code'],
+                            'course_title' => $courseData['title'],
+                            'semester' => $courseData['semester'],
+                            'score' => (float) $value,
+                            'max_score' => $config['max_score'],
+                            'graded_by' => $gradedBy,
+                        ],
+                    );
+
+                    $type = $grade->wasRecentlyCreated
+                        ? 'grade_posted'
+                        : ($grade->wasChanged(['score', 'max_score']) ? 'grade_updated' : null);
+
+                    if ($type !== null) {
+                        $changed->push(['grade' => $grade, 'type' => $type]);
+                    }
+                }
+            }
+
+            return $changed;
+        });
+
+        foreach ($changed as $item) {
+            $grade = $item['grade'];
+            $type = $item['type'];
+
+            if ($type === 'grade_posted') {
+                $this->notifyStudent($grade, $type, 'Your grade for '.$grade->course_title.' ('.$grade->assessment.') has been posted.');
+            } elseif ($type === 'grade_updated') {
+                $this->notifyStudent($grade, $type, 'Your grade for '.$grade->course_title.' ('.$grade->assessment.') has been updated.');
+            }
+        }
+
+        $grades = Grade::query()
+            ->where('course_id', $course)
+            ->whereIn('student_id', $submittedStudentIds)
+            ->orderBy('student_id')
+            ->get()
+            ->sortBy(fn (Grade $grade): int => array_search($grade->assessment, Grade::assessmentNames(), true) ?: 0)
+            ->values();
+
+        return GradeResource::collection($grades);
     }
 
     public function update(UpdateGradeRequest $request, Grade $grade): GradeResource
@@ -114,6 +257,38 @@ class GradeController extends Controller
         abort_unless($response->successful(), 503, 'Courses service is unavailable.');
 
         return $response->json();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function findCourseForPath(Request $request, int $courseId): array
+    {
+        $response = $this->getFromCourses($request, '/api/courses/'.$courseId);
+
+        abort_if($response->notFound(), 404, 'Course not found.');
+        abort_unless($response->successful(), 503, 'Courses service is unavailable.');
+
+        return $response->json();
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function enrolledStudentIds(Request $request, int $courseId): array
+    {
+        $response = $this->getFromCourses($request, '/api/courses/'.$courseId.'/students');
+
+        abort_unless($response->successful(), 503, 'Courses service is unavailable.');
+
+        $students = $response->json('data');
+
+        abort_unless(is_array($students), 502, 'Invalid courses service response.');
+
+        return collect($students)
+            ->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
     }
 
     /**
