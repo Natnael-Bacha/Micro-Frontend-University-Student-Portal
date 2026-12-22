@@ -90,6 +90,18 @@ const buildScoreInputs = (
 const formatScore = (value: number): string =>
   Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 
+const isScoreInvalid = (raw: string, maxScore: number): boolean => {
+  const trimmed = raw.trim();
+
+  if (trimmed === '') {
+    return false;
+  }
+
+  const value = Number(trimmed);
+
+  return !Number.isFinite(value) || value < 0 || value > maxScore;
+};
+
 function Icon({ d, className = 'h-4 w-4' }: { d: string; className?: string }) {
   return (
     <svg
@@ -227,19 +239,91 @@ export default function InstructorGrades({
     ),
   ).length;
 
+  const hasInvalidScores = students.some((student) =>
+    ASSESSMENTS.some((assessment) =>
+      isScoreInvalid(
+        scoreInputs[student.id]?.[assessment.key] ?? '',
+        assessment.maxScore,
+      ),
+    ),
+  );
+
   const changeScore = (
     studentId: number,
     assessmentKey: AssessmentKey,
     value: string,
   ) => {
+    const assessment = ASSESSMENTS.find(
+      (item) => item.key === assessmentKey,
+    );
+
+    if (!assessment) {
+      return;
+    }
+
+    const trimmed = value.trim();
+
+    if (trimmed !== '') {
+      const numeric = Number(trimmed);
+      const student = students.find((item) => item.id === studentId);
+
+      if (!Number.isFinite(numeric) || numeric < 0) {
+        setError(
+          `${assessment.label} score for ${student?.name ?? 'this student'} must be between 0 and ${assessment.maxScore}.`,
+        );
+        return;
+      }
+
+      if (numeric > assessment.maxScore) {
+        setError(
+          `${assessment.label} score for ${student?.name ?? 'this student'} cannot be more than ${assessment.maxScore}.`,
+        );
+        return;
+      }
+    }
+
     setScoreInputs((current) => ({
       ...current,
       [studentId]: {
         ...(current[studentId] ?? emptyRow()),
-        [assessmentKey]: value,
+        [assessmentKey]: trimmed,
       },
     }));
+    setError('');
     setNotice('');
+  };
+
+  const countChanges = (): number => {
+    let changed = 0;
+
+    for (const student of students) {
+      const row = scoreInputs[student.id] ?? emptyRow();
+
+      for (const assessment of ASSESSMENTS) {
+        const raw = (row[assessment.key] ?? '').trim();
+        const existing = grades.find(
+          (item) =>
+            item.student_id === student.id &&
+            item.assessment === assessment.label,
+        );
+        const current = raw === '' ? null : Number(raw);
+        const original = existing ? existing.score : null;
+
+        if (current === null && original === null) {
+          continue;
+        }
+
+        if (
+          current === null ||
+          original === null ||
+          Math.abs(current - original) > 0.0001
+        ) {
+          changed += 1;
+        }
+      }
+    }
+
+    return changed;
   };
 
   const startEditing = () => {
@@ -318,8 +402,15 @@ export default function InstructorGrades({
       payloadStudents.push(entry);
     }
 
-    if (entered === 0) {
+    const changedCount = countChanges();
+
+    if (entered === 0 && changedCount === 0) {
       setError('Enter at least one score before saving.');
+      return;
+    }
+
+    if (changedCount === 0) {
+      setNotice('No changes to save.');
       return;
     }
 
@@ -334,7 +425,9 @@ export default function InstructorGrades({
       await loadCourse(selectedCourseId);
       await onSaved();
       setEditing(false);
-      setNotice(`Saved ${entered} ${entered === 1 ? 'score' : 'scores'}.`);
+      setNotice(
+        `Saved ${changedCount} ${changedCount === 1 ? 'score change' : 'score changes'}.`,
+      );
     } catch (saveError) {
       setError(messageOf(saveError, 'Unable to save grades.'));
     } finally {
@@ -529,28 +622,40 @@ export default function InstructorGrades({
                                 </div>
                               </div>
                             </td>
-                            {ASSESSMENTS.map((assessment) => (
-                              <td key={assessment.key} className="px-3 py-4">
-                                <input
-                                  className="w-20 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-100/70 disabled:opacity-60"
-                                  type="number"
-                                  min="0"
-                                  max={assessment.maxScore}
-                                  step="0.01"
-                                  aria-label={`${assessment.label} score for ${student.name}`}
-                                  placeholder="—"
-                                  value={row[assessment.key]}
-                                  onChange={(event) =>
-                                    changeScore(
-                                      student.id,
-                                      assessment.key,
-                                      event.target.value,
-                                    )
-                                  }
-                                  disabled={!editing || saving}
-                                />
-                              </td>
-                            ))}
+                            {ASSESSMENTS.map((assessment) => {
+                              const cellInvalid = isScoreInvalid(
+                                row[assessment.key],
+                                assessment.maxScore,
+                              );
+
+                              return (
+                                <td key={assessment.key} className="px-3 py-4">
+                                  <input
+                                    className={`w-20 rounded-lg border bg-slate-50/70 px-2.5 py-1.5 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:bg-white focus:ring-4 disabled:opacity-60 ${
+                                      cellInvalid
+                                        ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-100'
+                                        : 'border-slate-200 focus:border-brand-500 focus:ring-brand-100/70'
+                                    }`}
+                                    type="number"
+                                    min="0"
+                                    max={assessment.maxScore}
+                                    step="0.01"
+                                    aria-label={`${assessment.label} score for ${student.name}`}
+                                    aria-invalid={cellInvalid}
+                                    placeholder="—"
+                                    value={row[assessment.key]}
+                                    onChange={(event) =>
+                                      changeScore(
+                                        student.id,
+                                        assessment.key,
+                                        event.target.value,
+                                      )
+                                    }
+                                    disabled={!editing || saving}
+                                  />
+                                </td>
+                              );
+                            })}
                             <td className="whitespace-nowrap px-5 py-4 text-right">
                               <span className="inline-flex items-center rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-100">
                                 {formatScore(total)} / 100
@@ -588,7 +693,8 @@ export default function InstructorGrades({
                         saving ||
                         loadingCourse ||
                         students.length === 0 ||
-                        !selectedCourseId
+                        !selectedCourseId ||
+                        hasInvalidScores
                       }
                       className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand-600/20 transition hover:bg-brand-700 disabled:opacity-60"
                     >
