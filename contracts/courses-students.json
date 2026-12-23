@@ -1,0 +1,14 @@
+{
+  "data": [
+    {
+      "id": 42,
+      "name": "Dawit Alemu",
+      "email": "dawit@example.com"
+    },
+    {
+      "id": 43,
+      "name": "Sara Bekele",
+      "email": "sara@example.com"
+    }
+  ]
+}
