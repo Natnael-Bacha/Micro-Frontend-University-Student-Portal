@@ -116,6 +116,7 @@ const ICONS = {
   user: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5',
+  close: 'M6 6l12 12M18 6 6 18',
 };
 
 export default function App({ token }: { token: string }) {
@@ -133,6 +134,7 @@ export default function App({ token }: { token: string }) {
   const [editing, setEditing] = useState<Course | null>(null);
   const [editForm, setEditForm] = useState<CourseForm>(emptyForm);
   const [enrollTarget, setEnrollTarget] = useState<Course | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   const canManage = role === 'instructor' || role === 'admin';
   const isStudent = role === 'student';
@@ -235,6 +237,40 @@ export default function App({ token }: { token: string }) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (!createOpen) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        setCreateOpen(false);
+        setForm(emptyForm());
+        setError('');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [createOpen, busy]);
+
+  const openCreate = () => {
+    setForm(emptyForm());
+    setError('');
+    setNotice('');
+    setCreateOpen(true);
+  };
+
+  const closeCreate = () => {
+    if (busy) {
+      return;
+    }
+
+    setCreateOpen(false);
+    setForm(emptyForm());
+    setError('');
+  };
+
   const openEnrollment = (course: Course) => {
     setEnrollTarget(course);
     setError('');
@@ -307,6 +343,7 @@ export default function App({ token }: { token: string }) {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      setCreateOpen(false);
       setNotice('Course created.');
       setForm(emptyForm());
       await load();
@@ -400,11 +437,22 @@ export default function App({ token }: { token: string }) {
             Browse the catalogue and manage enrollment.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 shadow-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-brand-500" />
             {displayRole(role)}
           </span>
+          {canManage ? (
+            <button
+              type="button"
+              onClick={openCreate}
+              disabled={loading || busy}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-brand-600/20 transition hover:bg-brand-700 disabled:opacity-60"
+            >
+              <Icon d={ICONS.plus} className="h-4 w-4" />
+              Create course
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => void load()}
@@ -521,122 +569,6 @@ export default function App({ token }: { token: string }) {
           </div>
         </article>
       </section>
-
-      {canManage ? (
-        <section className={`${panelClass} p-6`}>
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100">
-              <Icon d={ICONS.plus} className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight text-ink">
-                Create course
-              </h2>
-              <p className="text-sm text-muted">
-                Add a new course to the catalogue.
-              </p>
-            </div>
-          </div>
-          <form className="mt-5 grid gap-4 md:grid-cols-2" onSubmit={createCourse}>
-            <label className={labelClass}>
-              Code
-              <input
-                className={inputClass}
-                value={form.code}
-                onChange={(event) =>
-                  setForm({ ...form, code: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className={labelClass}>
-              Title
-              <input
-                className={inputClass}
-                value={form.title}
-                onChange={(event) =>
-                  setForm({ ...form, title: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className={`${labelClass} md:col-span-2`}>
-              Description
-              <textarea
-                className={`${inputClass} min-h-24 resize-y`}
-                value={form.description}
-                onChange={(event) =>
-                  setForm({ ...form, description: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className={labelClass}>
-              Credit hours
-              <input
-                className={inputClass}
-                type="number"
-                min="1"
-                max="12"
-                value={form.credit_hours}
-                onChange={(event) =>
-                  setForm({ ...form, credit_hours: event.target.value })
-                }
-                required
-              />
-            </label>
-            <label className={labelClass}>
-              Semester
-              <input
-                className={inputClass}
-                value={form.semester}
-                onChange={(event) =>
-                  setForm({ ...form, semester: event.target.value })
-                }
-                required
-              />
-            </label>
-            {role === 'admin' ? (
-              <label className={labelClass}>
-                Instructor
-                <select
-                  className={inputClass}
-                  value={form.instructor_id}
-                  onChange={(event) =>
-                    setForm({ ...form, instructor_id: event.target.value })
-                  }
-                  required
-                >
-                  <option value="" disabled>
-                    Select an instructor
-                  </option>
-                  {instructors.map((instructor) => (
-                    <option key={instructor.id} value={instructor.id}>
-                      {instructor.name} ({instructor.email})
-                    </option>
-                  ))}
-                </select>
-                {instructors.length === 0 ? (
-                  <span className="text-xs font-normal text-amber-700">
-                    No registered instructors yet. Register one from the admin
-                    Users page first.
-                  </span>
-                ) : null}
-              </label>
-            ) : null}
-            <div className="flex items-end md:col-span-2">
-              <button
-                type="submit"
-                disabled={busy || (role === 'admin' && instructors.length === 0)}
-                className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand-600/20 transition hover:bg-brand-700 disabled:opacity-60"
-              >
-                <Icon d={ICONS.plus} className="h-4 w-4" />
-                {busy ? 'Saving...' : 'Create course'}
-              </button>
-            </div>
-          </form>
-        </section>
-      ) : null}
 
       {isStudent ? (
         <section className="space-y-4">
@@ -923,6 +855,186 @@ export default function App({ token }: { token: string }) {
           </div>
         ) : null}
       </section>
+
+      {createOpen && canManage ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeCreate();
+            }
+          }}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-course-title"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-5">
+              <div className="flex items-start gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100">
+                  <Icon d={ICONS.plus} className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">
+                    Course catalogue
+                  </p>
+                  <h2
+                    id="create-course-title"
+                    className="mt-1 text-xl font-bold tracking-tight text-ink"
+                  >
+                    Create course
+                  </h2>
+                  <p className="mt-1 text-sm text-muted">
+                    Add a new course to the catalogue.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeCreate}
+                disabled={busy}
+                aria-label="Close create course form"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-ink disabled:opacity-60"
+              >
+                <Icon d={ICONS.close} className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              className="flex min-h-0 flex-1 flex-col"
+              onSubmit={createCourse}
+            >
+              <div className="grid gap-4 overflow-y-auto px-6 py-5 md:grid-cols-2">
+                {error ? (
+                  <p
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 md:col-span-2"
+                  >
+                    <Icon
+                      d={ICONS.alert}
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                    />
+                    {error}
+                  </p>
+                ) : null}
+                <label className={labelClass}>
+                  Code
+                  <input
+                    className={inputClass}
+                    value={form.code}
+                    onChange={(event) =>
+                      setForm({ ...form, code: event.target.value })
+                    }
+                    autoFocus
+                    required
+                  />
+                </label>
+                <label className={labelClass}>
+                  Title
+                  <input
+                    className={inputClass}
+                    value={form.title}
+                    onChange={(event) =>
+                      setForm({ ...form, title: event.target.value })
+                    }
+                    required
+                  />
+                </label>
+                <label className={`${labelClass} md:col-span-2`}>
+                  Description
+                  <textarea
+                    className={`${inputClass} min-h-24 resize-y`}
+                    value={form.description}
+                    onChange={(event) =>
+                      setForm({ ...form, description: event.target.value })
+                    }
+                    required
+                  />
+                </label>
+                <label className={labelClass}>
+                  Credit hours
+                  <input
+                    className={inputClass}
+                    type="number"
+                    min="1"
+                    max="12"
+                    value={form.credit_hours}
+                    onChange={(event) =>
+                      setForm({ ...form, credit_hours: event.target.value })
+                    }
+                    required
+                  />
+                </label>
+                <label className={labelClass}>
+                  Semester
+                  <input
+                    className={inputClass}
+                    value={form.semester}
+                    onChange={(event) =>
+                      setForm({ ...form, semester: event.target.value })
+                    }
+                    required
+                  />
+                </label>
+                {role === 'admin' ? (
+                  <label className={`${labelClass} md:col-span-2`}>
+                    Instructor
+                    <select
+                      className={inputClass}
+                      value={form.instructor_id}
+                      onChange={(event) =>
+                        setForm({
+                          ...form,
+                          instructor_id: event.target.value,
+                        })
+                      }
+                      required
+                    >
+                      <option value="" disabled>
+                        Select an instructor
+                      </option>
+                      {instructors.map((instructor) => (
+                        <option key={instructor.id} value={instructor.id}>
+                          {instructor.name} ({instructor.email})
+                        </option>
+                      ))}
+                    </select>
+                    {instructors.length === 0 ? (
+                      <span className="text-xs font-normal text-amber-700">
+                        No registered instructors yet. Register one from the
+                        admin Users page first.
+                      </span>
+                    ) : null}
+                  </label>
+                ) : null}
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+                <button
+                  type="button"
+                  onClick={closeCreate}
+                  disabled={busy}
+                  className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-100 disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    busy || (role === 'admin' && instructors.length === 0)
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-brand-600/20 transition hover:bg-brand-700 disabled:opacity-60"
+                >
+                  <Icon d={ICONS.plus} className="h-4 w-4" />
+                  {busy ? 'Saving...' : 'Create course'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {enrollTarget && isStudent ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
