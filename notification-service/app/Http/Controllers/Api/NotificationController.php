@@ -143,7 +143,7 @@ class NotificationController extends Controller
         $role = (string) data_get($authUser, 'role', '');
         $userId = (int) data_get($authUser, 'id', 0);
 
-        if ($role !== 'admin' && $notification->recipient_id !== $userId) {
+        if ($role !== 'admin' && (int) $notification->recipient_id !== $userId) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 

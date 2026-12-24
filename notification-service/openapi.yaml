@@ -1,0 +1,347 @@
+openapi: 3.1.0
+info:
+  title: Notification Service API
+  version: 1.0.0
+  description: |
+    Event-driven notification service for the Micro-Frontend University Student Portal.
+    Stores every incoming event in an in-app notifications table and optionally sends
+    email notifications through Mailtrap SMTP when `recipient_email` is supplied.
+servers:
+  - url: http://localhost:8005
+    description: Local Notification Service server
+tags:
+  - name: Events
+    description: Service-to-service notification ingestion
+  - name: Notifications
+    description: In-app notification inbox for authenticated users
+paths:
+  /api/notify:
+    post:
+      tags: [Events]
+      summary: Record a notification event (and send email if recipient_email is provided)
+      description: |
+        Called by `courses`, `grades`, and `payments` services after domain events such as
+        `course_enrolled`, `grade_posted`, or `payment_completed`. Always persists the
+        in-app notification log even if email delivery fails.
+        If `NOTIFICATION_API_KEY` is configured on the server, callers must send a matching
+        `X-Notification-Key` header.
+      parameters:
+        - name: X-Notification-Key
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Optional shared event key when NOTIFICATION_API_KEY is configured
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyRequest'
+      responses:
+        '202':
+          description: Notification accepted and logged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: List in-app notifications
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: recipient_id
+          in: query
+          required: false
+          description: Filter by recipient ID (admin only)
+          schema:
+            type: integer
+            minimum: 1
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            example: grade_posted
+        - name: unread
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: List of notifications
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/AuthInvalidResponse'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Get unread notification count
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Unread notification count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread_count]
+                properties:
+                  unread_count:
+                    type: integer
+                    example: 3
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/AuthInvalidResponse'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Mark all accessible unread notifications as read
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Number of notifications marked as read
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [marked_read]
+                properties:
+                  marked_read:
+                    type: integer
+                    example: 2
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/AuthInvalidResponse'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+  /api/notifications/{notification}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark a single notification as read
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notification
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+        '404':
+          description: Notification not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/AuthInvalidResponse'
+        '503':
+          $ref: '#/components/responses/AuthUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+  schemas:
+    NotifyRequest:
+      type: object
+      required: [type, message]
+      properties:
+        type:
+          type: string
+          maxLength: 60
+          example: grade_posted
+        recipient_id:
+          type: integer
+          nullable: true
+          minimum: 1
+          example: 42
+        recipient_email:
+          type: string
+          format: email
+          nullable: true
+          example: student@aastu.edu.et
+        title:
+          type: string
+          nullable: true
+          maxLength: 255
+          example: New Grade Posted
+        message:
+          type: string
+          maxLength: 2000
+          example: Your grade for SWEG5107 has been posted.
+        course_id:
+          type: integer
+          nullable: true
+          minimum: 1
+        course_code:
+          type: string
+          nullable: true
+          maxLength: 20
+          example: SWEG5107
+        reference:
+          type: string
+          nullable: true
+          maxLength: 100
+        amount:
+          type: number
+          nullable: true
+          minimum: 0
+        currency:
+          type: string
+          nullable: true
+          maxLength: 3
+          example: ETB
+        metadata:
+          type: object
+          nullable: true
+          additionalProperties: true
+        send_email:
+          type: boolean
+          default: true
+    Notification:
+      type: object
+      required: [id, type, title, message, channel, email_sent]
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+        recipient_id:
+          type: integer
+          nullable: true
+        title:
+          type: string
+        message:
+          type: string
+        course_id:
+          type: integer
+          nullable: true
+        course_code:
+          type: string
+          nullable: true
+        reference:
+          type: string
+          nullable: true
+        amount:
+          type: number
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          nullable: true
+          additionalProperties: true
+        channel:
+          type: string
+          enum: [in_app, in_app+email]
+        email_sent:
+          type: boolean
+        read_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+    ErrorMessage:
+      type: object
+      properties:
+        message:
+          type: string
+  responses:
+    Unauthenticated:
+      description: Missing or invalid bearer token or API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    ValidationError:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+    AuthUnavailable:
+      description: Auth service could not be reached
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    Forbidden:
+      description: User does not have permission to perform this action
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+
+    AuthInvalidResponse:
+      description: Auth service returned an invalid authentication response
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
