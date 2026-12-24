@@ -1,4 +1,5 @@
 import { useAuth } from '../auth';
+import { NotificationsMenu } from './NotificationsMenu';
 
 const roleLabel = (role: string): string =>
   role.charAt(0).toUpperCase() + role.slice(1);
@@ -40,6 +41,7 @@ export function Header() {
             </span>
           </div>
         </div>
+        <NotificationsMenu />
       </div>
     </header>
   );

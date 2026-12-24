@@ -12,7 +12,7 @@ Group project for SWEG5107 Software Component Design, Department of Software Eng
 - Courses: instructors manage courses, students enroll
 - Grades: instructors enter scores in a gradebook (Mid Exam /20, Quiz /10, Project /20, Final Exam /50), students see their results and total /100
 - Payments: students pay fees through a gateway adapter (sandbox and Chapa test mode)
-- Notifications triggered by events (enrollment, grade saved, payment completed)
+- Notifications triggered by events (enrollment, grade saved, payment completed), shown in the shell header with an unread badge and inbox controls
 - Reports: grade reports with filters and PDF/Excel export
 - Authentication with Laravel Sanctum tokens and three roles
 
@@ -143,7 +143,7 @@ Start the micro-frontends before the shell, and add the shell and micro-frontend
 | courses | `GET/POST/PUT/DELETE /api/courses`, `GET /api/courses/{id}/students`, `POST /api/courses/{id}/enroll`, `GET /api/my-courses` |
 | grades | `GET /api/grades`, `GET/PUT /api/courses/{id}/grades` |
 | payments | `GET /api/payments`, `GET /api/payments/summary`, `POST /api/payments` |
-| notification-service | `POST /api/notify` |
+| notification-service | `POST /api/notify`, `GET /api/notifications`, `GET /api/notifications/unread-count`, `PATCH /api/notifications/{id}/read`, `POST /api/notifications/read-all` |
 | report-service | grade reports with filters and PDF/Excel export |
 
 Every protected request sends `Authorization: Bearer <token>` and `Accept: application/json`.
