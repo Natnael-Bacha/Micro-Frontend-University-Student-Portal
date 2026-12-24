@@ -1,0 +1,290 @@
+openapi: 3.1.0
+info:
+  title: Report Service API
+  version: 1.0.0
+  description: |
+    Filtered grade report API with PDF, Excel (.xlsx), and CSV exports for the
+    Micro-Frontend University Student Portal. Fetches live grade data from the
+    Grades API (`GET {GRADES_SERVICE_URL}/api/grades`) using the caller's bearer token.
+servers:
+  - url: http://localhost:8006
+    description: Local Report Service server
+security:
+  - bearerAuth: []
+tags:
+  - name: Reports
+    description: Filtered grade reports and binary exports
+paths:
+  /api/reports/grades:
+    get:
+      tags: [Reports]
+      summary: Get filtered grade report with summary statistics
+      description: |
+        Students are automatically scoped to their own grades regardless of `student_id`.
+        Instructors and admins can filter across all accessible records returned by the Grades API.
+      parameters:
+        - $ref: '#/components/parameters/Semester'
+        - $ref: '#/components/parameters/CourseCode'
+        - $ref: '#/components/parameters/StudentId'
+        - $ref: '#/components/parameters/LetterGrade'
+        - $ref: '#/components/parameters/MinScore'
+        - $ref: '#/components/parameters/MaxScore'
+        - $ref: '#/components/parameters/Search'
+      responses:
+        '200':
+          description: Filtered grade report JSON
+          headers:
+            X-User-Role:
+              schema:
+                type: string
+            X-User-Id:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GradeReport'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/reports/grades/export:
+    get:
+      tags: [Reports]
+      summary: Export filtered grade report as PDF, Excel (.xlsx), or CSV
+      parameters:
+        - name: format
+          in: query
+          required: false
+          description: Export file format (`excel` is an alias for `xlsx`)
+          schema:
+            type: string
+            enum: [pdf, xlsx, excel, csv]
+            default: pdf
+        - $ref: '#/components/parameters/Semester'
+        - $ref: '#/components/parameters/CourseCode'
+        - $ref: '#/components/parameters/StudentId'
+        - $ref: '#/components/parameters/LetterGrade'
+        - $ref: '#/components/parameters/MinScore'
+        - $ref: '#/components/parameters/MaxScore'
+        - $ref: '#/components/parameters/Search'
+      responses:
+        '200':
+          description: Exported binary report file
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="grade-report-2026-12-23.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          description: Unsupported export format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '502':
+          $ref: '#/components/responses/UpstreamError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+  parameters:
+    Semester:
+      name: semester
+      in: query
+      required: false
+      schema:
+        type: string
+        example: 2026-1
+    CourseCode:
+      name: course_code
+      in: query
+      required: false
+      schema:
+        type: string
+        example: SWEG5107
+    StudentId:
+      name: student_id
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+    LetterGrade:
+      name: letter_grade
+      in: query
+      required: false
+      schema:
+        type: string
+        example: A
+    MinScore:
+      name: min_score
+      in: query
+      required: false
+      schema:
+        type: number
+    MaxScore:
+      name: max_score
+      in: query
+      required: false
+      schema:
+        type: number
+    Search:
+      name: search
+      in: query
+      required: false
+      schema:
+        type: string
+  schemas:
+    GradeRecord:
+      type: object
+      properties:
+        id:
+          type: integer
+          nullable: true
+        student_id:
+          type: integer
+          nullable: true
+        student_name:
+          type: string
+        course_id:
+          type: integer
+          nullable: true
+        course_code:
+          type: string
+        course_title:
+          type: string
+        credit_hours:
+          type: integer
+          nullable: true
+        semester:
+          type: string
+        score:
+          type: number
+          nullable: true
+        letter_grade:
+          type: string
+        remarks:
+          type: string
+        created_at:
+          type: string
+          nullable: true
+    ReportSummary:
+      type: object
+      required:
+        - total_records
+        - average_score
+        - highest_score
+        - lowest_score
+        - pass_count
+        - fail_count
+        - pass_rate
+        - gpa
+        - letter_distribution
+      properties:
+        total_records:
+          type: integer
+        average_score:
+          type: number
+          nullable: true
+        highest_score:
+          type: number
+          nullable: true
+        lowest_score:
+          type: number
+          nullable: true
+        pass_count:
+          type: integer
+        fail_count:
+          type: integer
+        pass_rate:
+          type: number
+          nullable: true
+        gpa:
+          type: number
+          nullable: true
+        letter_distribution:
+          type: object
+          additionalProperties:
+            type: integer
+    GradeReport:
+      type: object
+      required: [filters, summary, records, generated_at]
+      properties:
+        filters:
+          type: object
+          additionalProperties: true
+        summary:
+          $ref: '#/components/schemas/ReportSummary'
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/GradeRecord'
+        generated_at:
+          type: string
+          format: date-time
+    ErrorMessage:
+      type: object
+      properties:
+        message:
+          type: string
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+  responses:
+    Unauthenticated:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    UpstreamError:
+      description: Upstream Grades service returned an unexpected error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+    ServiceUnavailable:
+      description: Auth or Grades service could not be reached
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
