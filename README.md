@@ -71,6 +71,7 @@ The entrance to the system is the shell: <http://localhost:3000>.
 ├── notification-service/   Laravel API
 ├── report-service/         Laravel API
 ├── contracts/              Shared contract files used by contract tests
+├── e2e/                    End-to-end tests against the running Docker stack
 ├── docker/mysql/init.sql   Creates the databases and users
 ├── docker-compose.yml
 └── .github/workflows/ci.yml
@@ -157,6 +158,26 @@ php artisan test
 - Each Laravel service has its own feature tests. Calls to other services are replaced with `Http::fake`.
 - A contract test (`CoursesStudentsContractTest`) checks that the Courses and Grades services agree on the response of `GET /api/courses/{id}/students`, using `contracts/courses-students.json`.
 - GitHub Actions runs the tests of every Laravel service and builds every React app on each push and pull request.
+
+### End-to-end tests
+
+The `e2e/` folder holds a dependency-free test suite that uses Node's built-in test runner and `fetch` against the Docker stack through the published host ports (auth 8004, courses 8001, grades 8002, payments 8003, notification-service 8005, report-service 8006).
+
+Requirements: Docker Compose stack running and seeded, Node 22+.
+
+```bash
+docker compose up -d --build --wait
+docker compose exec auth-service php artisan db:seed
+docker compose exec courses php artisan db:seed
+docker compose exec grades php artisan db:seed
+cd e2e
+npm test
+```
+
+- The tests read the admin credentials from `ADMIN_EMAIL` and `ADMIN_PASSWORD`, defaulting to the values in `auth-service/database/seeders` (`admin@gmail.com` / `12345678`).
+- Every run registers users with unique e-mail addresses and creates courses with unique codes, so the suite can be repeated against the same stack.
+- The suite waits for each service's `/up` endpoint before running, covering student auth/roles, enrollment notifications, gradebook and report PDF export, and sandbox payments with notifications.
+- GitHub Actions runs the same suite in the `e2e` job (start stack, seed auth-service, courses and grades, `npm test`, print logs on failure, `docker compose down -v`).
 
 ## Team workflow
 
