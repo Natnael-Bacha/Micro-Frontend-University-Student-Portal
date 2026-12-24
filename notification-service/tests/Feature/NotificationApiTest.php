@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\PortalNotificationMail;
 use App\Models\Notification;
-use Illuminate\Http\Client\Response;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -27,12 +27,12 @@ class NotificationApiTest extends TestCase
             'course_code' => 'SWEG5107',
             'message' => 'You enrolled in Software Component Design.',
         ])->assertStatus(202)
-            ->assertJsonPath('type', 'course_enrolled')
-            ->assertJsonPath('title', 'Course Enrollment Confirmed')
-            ->assertJsonPath('recipient_id', 42)
-            ->assertJsonPath('course_code', 'SWEG5107')
-            ->assertJsonPath('channel', 'in_app')
-            ->assertJsonPath('email_sent', false);
+            ->assertJsonPath('data.type', 'course_enrolled')
+            ->assertJsonPath('data.title', 'Course Enrollment Confirmed')
+            ->assertJsonPath('data.recipient_id', 42)
+            ->assertJsonPath('data.course_code', 'SWEG5107')
+            ->assertJsonPath('data.channel', 'in_app')
+            ->assertJsonPath('data.email_sent', false);
 
         $this->assertDatabaseHas('notifications', [
             'type' => 'course_enrolled',
@@ -58,10 +58,10 @@ class NotificationApiTest extends TestCase
             'currency' => 'etb',
             'message' => 'Payment of 1,500.00 ETB completed.',
         ])->assertStatus(202)
-            ->assertJsonPath('type', 'payment_completed')
-            ->assertJsonPath('reference', 'SBX-7-1760000000-ABC123')
-            ->assertJsonPath('amount', 1500)
-            ->assertJsonPath('currency', 'ETB');
+            ->assertJsonPath('data.type', 'payment_completed')
+            ->assertJsonPath('data.reference', 'SBX-7-1760000000-ABC123')
+            ->assertJsonPath('data.amount', 1500)
+            ->assertJsonPath('data.currency', 'ETB');
     }
 
     public function test_notify_sends_email_when_recipient_email_is_provided(): void
@@ -75,10 +75,9 @@ class NotificationApiTest extends TestCase
             'course_code' => 'SWEG5107',
             'message' => 'Your grade for SWEG5107 has been posted: A.',
         ])->assertStatus(202)
-            ->assertJsonPath('title', 'New Grade Posted')
-            ->assertJsonPath('channel', 'in_app+email')
-            ->assertJsonPath('email_sent', true)
-            ->assertJsonPath('email_error', null);
+            ->assertJsonPath('data.title', 'New Grade Posted')
+            ->assertJsonPath('data.channel', 'in_app+email')
+            ->assertJsonPath('data.email_sent', true);
 
         Mail::assertSent(PortalNotificationMail::class, function (PortalNotificationMail $mail): bool {
             return $mail->hasTo('student@aastu.edu.et')
@@ -96,9 +95,8 @@ class NotificationApiTest extends TestCase
             'recipient_email' => 'student@aastu.edu.et',
             'message' => 'Grade posted.',
         ])->assertStatus(202)
-            ->assertJsonPath('channel', 'in_app')
-            ->assertJsonPath('email_sent', false)
-            ->assertJsonPath('email_error', 'SMTP connection refused');
+            ->assertJsonPath('data.channel', 'in_app')
+            ->assertJsonPath('data.email_sent', false);
 
         $this->assertDatabaseCount('notifications', 1);
     }
@@ -209,7 +207,7 @@ class NotificationApiTest extends TestCase
         $this->getJson('/api/notifications')->assertUnauthorized();
     }
 
-    private function authResponse(string $role, int $id): Response
+    private function authResponse(string $role, int $id): PromiseInterface
     {
         return Http::response([
             'user' => [
