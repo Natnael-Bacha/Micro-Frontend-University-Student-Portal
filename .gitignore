@@ -2,3 +2,6 @@ AGENTS.md
 
 .agents/
 .agents/
+
+# Local Laravel testing environment
+report-service/.env.testing
